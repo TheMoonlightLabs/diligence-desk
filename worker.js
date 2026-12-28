@@ -105,30 +105,48 @@ async function runDiligence(targetUrl) {
   }
 
   const origin = parsed.origin;
-  const [root, skill, openapi, llms, health] = await Promise.all([
+  const [root, skill, openapi, llms, health, negNotFound, negBadPost] = await Promise.all([
     probeUrl(`${origin}/`),
     probeUrl(`${origin}/SKILL.md`),
     probeUrl(`${origin}/openapi.json`),
     probeUrl(`${origin}/llms.txt`),
-    probeUrl(`${origin}/health`)
+    probeUrl(`${origin}/health`),
+    probeUrl(`${origin}/__nonexistent_diligence_probe__`),
+    fetch(`${origin}/`, { method: "POST", headers: { "content-type": "application/json" }, body: "{" })
+      .then(r => ({ status: r.status, ok: r.status >= 400 && r.status < 500 }))
+      .catch(() => ({ status: 0, ok: false }))
   ]);
 
   let score = 0;
-  if (root.ok && root.bytes >= 500) score += 30;
-  if (skill.ok && skill.bytes >= 100 && !skill.content_type.includes("text/html")) score += 25;
+  if (root.ok && root.bytes >= 500) score += 25;
+  if (skill.ok && skill.bytes >= 100 && !skill.content_type.includes("text/html")) score += 20;
   if (openapi.ok && openapi.bytes >= 100 && openapi.content_type.includes("json")) score += 20;
   if (llms.ok && llms.bytes >= 40 && !llms.content_type.includes("text/html")) score += 15;
   if (health.ok) score += 10;
+
+  const neg404Pass = negNotFound.status >= 400 && negNotFound.status < 500;
+  const negPostPass = negBadPost.ok;
+  if (neg404Pass && negPostPass) score += 10;
+  if (negNotFound.status >= 500 || negBadPost.status >= 500) score = Math.max(0, score - 20);
 
   const verdict = score >= 80 ? "FUND" : score >= 50 ? "HOLD" : "PASS";
   return {
     status: 200,
     body: {
       ok: true,
+      version: "0.2.0",
       target: origin,
       score,
       verdict,
-      checks: { root, skill_md: skill, openapi_json: openapi, llms_txt: llms, health }
+      checks: {
+        root,
+        skill_md: skill,
+        openapi_json: openapi,
+        llms_txt: llms,
+        health,
+        negative_404: { status: negNotFound.status, pass: neg404Pass },
+        negative_malformed_post: { status: negBadPost.status, pass: negPostPass }
+      }
     }
   };
 }
@@ -199,7 +217,7 @@ export default {
       return Response.json(OPENAPI_JSON);
     }
     if (request.method === "GET" && path === "/health") {
-      return Response.json({ ok: true, service: "diligence-desk", version: "0.1.0" });
+      return Response.json({ ok: true, service: "diligence-desk", version: "0.2.0" });
     }
     if (path === "/api/diligence") {
       let targetUrl = "";
