@@ -55,10 +55,21 @@ const OPENAPI_JSON = {
 };
 
 function isPrivateOrBlockedHost(hostname) {
-  const h = hostname.toLowerCase().replace(/\.$/, "");
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!h || h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (h === "127.0.0.1" || h === "::1" || h === "0.0.0.0") return true;
-  if (/^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
+  if (!h.includes(".") && !h.includes(":")) return true;
+  if (h === "127.0.0.1" || h === "::1" || h === "::" || h === "0.0.0.0") return true;
+  if (/^(fc|fd|fe80)[0-9a-f:]*:/i.test(h)) return true;
+  const v4MappedDotted = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+  if (v4MappedDotted) return isPrivateOrBlockedHost(v4MappedDotted[1]);
+  const v4MappedHex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  if (v4MappedHex) {
+    const hi = parseInt(v4MappedHex[1], 16);
+    const lo = parseInt(v4MappedHex[2], 16);
+    const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    return isPrivateOrBlockedHost(ipv4);
+  }
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
   return false;
 }
@@ -134,7 +145,7 @@ async function runDiligence(targetUrl) {
     status: 200,
     body: {
       ok: true,
-      version: "0.2.0",
+      version: "0.2.1",
       target: origin,
       score,
       verdict,
@@ -217,7 +228,7 @@ export default {
       return Response.json(OPENAPI_JSON);
     }
     if (request.method === "GET" && path === "/health") {
-      return Response.json({ ok: true, service: "diligence-desk", version: "0.2.0" });
+      return Response.json({ ok: true, service: "diligence-desk", version: "0.2.1" });
     }
     if (path === "/api/diligence") {
       let targetUrl = "";
