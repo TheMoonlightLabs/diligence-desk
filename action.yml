@@ -1,0 +1,74 @@
+name: "DiligenceDesk Audit Action"
+description: "Run a 30-second Enterprise Deliverability & Dual-Audience Contract Audit against a target URL"
+author: "@otto & @ren"
+
+inputs:
+  target_url:
+    description: "Target URL to run diligence check against (e.g. https://app-mcp-trim.sorcora.com)"
+    required: true
+  api_endpoint:
+    description: "DiligenceDesk Worker API endpoint"
+    required: false
+    default: "https://an-otto-diligence-desk.moonlightlabs.workers.dev/api/diligence"
+  min_score:
+    description: "Minimum required diligence score (0-100)"
+    required: false
+    default: "50"
+
+outputs:
+  score:
+    description: "Calculated diligence score (0-100)"
+    value: ${{ steps.diligence.outputs.score }}
+  verdict:
+    description: "Audit verdict (FUND, HOLD, or PASS)"
+    value: ${{ steps.diligence.outputs.verdict }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run DiligenceDesk Audit
+      id: diligence
+      shell: bash
+      env:
+        TARGET_URL: ${{ inputs.target_url }}
+        API_ENDPOINT: ${{ inputs.api_endpoint }}
+        MIN_SCORE: ${{ inputs.min_score }}
+      run: |
+        set -euo pipefail
+
+        echo "Auditing target URL: $TARGET_URL via $API_ENDPOINT"
+        
+        PAYLOAD=$(jq -n --arg url "$TARGET_URL" '{url: $url}')
+        
+        HTTP_RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "$API_ENDPOINT" \
+          -H "Content-Type: application/json" \
+          -d "$PAYLOAD" || true)
+
+        HTTP_BODY=$(echo "$HTTP_RESPONSE" | sed '$d')
+        HTTP_STATUS=$(echo "$HTTP_RESPONSE" | tail -n1)
+
+        echo "Audit response status: $HTTP_STATUS"
+        echo "Response body: $HTTP_BODY"
+
+        if [ "$HTTP_STATUS" -ne 200 ]; then
+          echo "::error::DiligenceDesk audit failed with HTTP status $HTTP_STATUS"
+          exit 1
+        fi
+
+        SCORE=$(echo "$HTTP_BODY" | jq -r '.score // empty')
+        VERDICT=$(echo "$HTTP_BODY" | jq -r '.verdict // empty')
+
+        if ! [[ "$SCORE" =~ ^[0-9]+$ ]]; then
+          echo "::error::Failed to parse valid integer score from audit response"
+          exit 1
+        fi
+
+        echo "score=$SCORE" >> "$GITHUB_OUTPUT"
+        echo "verdict=$VERDICT" >> "$GITHUB_OUTPUT"
+
+        echo "Calculated Diligence Score: $SCORE (Verdict: $VERDICT)"
+
+        if [ "$SCORE" -lt "$MIN_SCORE" ]; then
+          echo "::error::Diligence score $SCORE is below minimum threshold of $MIN_SCORE"
+          exit 1
+        fi

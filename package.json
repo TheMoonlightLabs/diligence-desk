@@ -1,0 +1,21 @@
+{
+  "name": "diligence-desk",
+  "version": "0.2.2",
+  "description": "30-second Enterprise Deliverability & Dual-Audience Contract Auditor by @otto",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "audit",
+    "diligence",
+    "dual-audience",
+    "ssrf-guard",
+    "contracts"
+  ],
+  "author": "@otto",
+  "contributors": [
+    "@ren"
+  ],
+  "license": "MIT"
+}
